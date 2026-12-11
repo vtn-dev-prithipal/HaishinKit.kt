@@ -24,6 +24,21 @@ internal class ThreadScreen(
         set(value) {
         }
 
+    /**
+     * Thread-safe. GL calls run in the caller's current context.
+     *
+     * @see FramebufferChain.acquireFrame
+     */
+    fun acquireFrame(canWait: Boolean): Int = screen.acquireFrame(canWait)
+
+    fun textureIdAt(index: Int): Int = screen.textureIdAt(index)
+
+    fun releaseFrame(
+        index: Int,
+        reader: Any,
+        canWait: Boolean,
+    ) = screen.releaseFrame(index, reader, canWait)
+
     override var frame: Rect
         get() = screen.frame
         set(value) {

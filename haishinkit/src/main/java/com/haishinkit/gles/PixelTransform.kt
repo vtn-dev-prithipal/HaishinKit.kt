@@ -8,6 +8,7 @@ import android.util.Size
 import android.view.Choreographer
 import android.view.Surface
 import com.haishinkit.BuildConfig
+import com.haishinkit.gles.screen.ThreadScreen
 import com.haishinkit.graphics.FpsController
 import com.haishinkit.graphics.PixelTransform
 import com.haishinkit.graphics.ScheduledFpsController
@@ -151,26 +152,32 @@ internal class PixelTransform(
         }
         val screen = screen ?: return
         var timestamp = frameTimeNanos
-        if (fpsController.advanced(timestamp)) {
-            timestamp = fpsController.timestamp(timestamp)
-            try {
-                clearColor(backgroundColor)
-                GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
-                if (video.videoSize.width != screen.frame.width() || video.videoSize.height != screen.frame.height()) {
-                    video.videoSize = Size(screen.frame.width(), screen.frame.height())
-                }
-                if (video.shouldInvalidateLayout) {
-                    video.id = screen.id
-                    video.layout(renderer)
-                }
-                program?.use()
-                program?.bind(videoEffect)
-                program?.draw(video)
-                graphicsContext.setPresentationTime(timestamp)
-                graphicsContext.swapBuffers()
-            } catch (e: RuntimeException) {
-                Log.e(TAG, "", e)
+        if (!fpsController.advanced(timestamp)) return
+        timestamp = fpsController.timestamp(timestamp)
+
+        // Keep the previous image until the screen has published a complete frame.
+        val threadScreen = screen as? ThreadScreen
+        val canWait = graphicsContext.version >= 3
+        val frameIndex = threadScreen?.acquireFrame(canWait) ?: FramebufferChain.NONE
+        if (threadScreen != null && frameIndex == FramebufferChain.NONE) return
+        try {
+            clearColor(backgroundColor)
+            GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+            if (video.videoSize.width != screen.frame.width() || video.videoSize.height != screen.frame.height()) {
+                video.videoSize = Size(screen.frame.width(), screen.frame.height())
             }
+            video.id = threadScreen?.textureIdAt(frameIndex) ?: screen.id
+            if (video.shouldInvalidateLayout) {
+                video.layout(renderer)
+            }
+            program?.use()
+            program?.bind(videoEffect)
+            program?.draw(video)
+            threadScreen?.releaseFrame(frameIndex, this, canWait)
+            graphicsContext.setPresentationTime(timestamp)
+            graphicsContext.swapBuffers()
+        } catch (e: RuntimeException) {
+            Log.e(TAG, "", e)
         }
     }
 

@@ -7,9 +7,8 @@ import android.graphics.Rect
 import android.opengl.GLES20
 import android.view.Choreographer
 import androidx.core.graphics.createBitmap
-import com.haishinkit.gles.Framebuffer
+import com.haishinkit.gles.FramebufferChain
 import com.haishinkit.gles.GraphicsContext
-import com.haishinkit.gles.Utils
 import com.haishinkit.lang.Running
 import com.haishinkit.screen.ScreenObject
 import java.nio.ByteBuffer
@@ -23,7 +22,7 @@ internal class Screen(
     Choreographer.FrameCallback {
     val graphicsContext: GraphicsContext by lazy { GraphicsContext() }
     override var id: Int
-        get() = framebuffer.textureId
+        get() = framebuffer.latestTextureId
         set(value) {
         }
 
@@ -37,7 +36,11 @@ internal class Screen(
     override val isRunning: AtomicBoolean = AtomicBoolean(false)
 
     private val renderer: Renderer by lazy { Renderer(applicationContext) }
-    private val framebuffer: Framebuffer by lazy { Framebuffer() }
+
+    // Lazy, so the GL context is open and its version is known when this is created.
+    private val framebuffer: FramebufferChain by lazy {
+        FramebufferChain(useFences = graphicsContext.version >= 3)
+    }
     private var choreographer: Choreographer? = null
         set(value) {
             field?.removeFrameCallback(this)
@@ -60,7 +63,7 @@ internal class Screen(
             ByteBuffer.allocateDirect(frame.width() * frame.height() * 4).apply {
                 order(ByteOrder.LITTLE_ENDIAN)
             }
-        framebuffer.render {
+        framebuffer.renderLatest {
             graphicsContext.readPixels(frame.width(), frame.height(), byteBuffer)
         }
         bitmap.copyPixelsFromBuffer(byteBuffer)
@@ -123,10 +126,17 @@ internal class Screen(
             draw(renderer)
             GLES20.glDisable(GLES20.GL_BLEND)
         }
-
-        GLES20.glFlush()
-        Utils.checkGlError("glFlush")
     }
+
+    fun acquireFrame(canWait: Boolean): Int = framebuffer.acquireFrame(canWait)
+
+    fun textureIdAt(index: Int): Int = framebuffer.textureIdAt(index)
+
+    fun releaseFrame(
+        index: Int,
+        reader: Any,
+        canWait: Boolean,
+    ) = framebuffer.releaseFrame(index, reader, canWait)
 
     companion object {
         private val TAG = Screen::class.java.simpleName
